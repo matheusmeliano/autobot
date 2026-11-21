@@ -93,7 +93,15 @@ function canonicalizeExperimentalGroupPairSettings(
   const normalizedSlots = Array.from(grouped.entries())
     .sort((left, right) => left[0].localeCompare(right[0], "pt-BR", { numeric: true }))
     .flatMap(([pairId, pair]) => {
-      const source = pair.experimental ?? pair.recurring;
+      const pairCategory = String(
+        pair.recurring?.pair_category ?? pair.experimental?.pair_category ?? "",
+      )
+        .trim()
+        .toLowerCase();
+      const source =
+        pairCategory === "recorrente"
+          ? pair.recurring ?? pair.experimental
+          : pair.experimental ?? pair.recurring;
       if (!source) return [];
       const sharedValues = {
         enabled: Boolean(source.enabled),
@@ -304,6 +312,8 @@ async function syncExperimentalGroupSchedulesForSettingsChange(params: {
       !previousSlot ||
       String(previousSlot.weekday ?? "").trim().toLowerCase() !==
         String(nextSlot.weekday ?? "").trim().toLowerCase() ||
+      String(previousSlot.professor_date ?? "").trim() !==
+        String(nextSlot.professor_date ?? "").trim() ||
       String(previousSlot.professor_time ?? "").trim() !==
         String(nextSlot.professor_time ?? "").trim() ||
       normalizePhoneDigits(previousSlot.professor_phone) !==

@@ -39,48 +39,56 @@ function isExperimentalClassBookingsLessonLinkColumnUnavailable(error: unknown) 
   );
 }
 
+function hasRecurringManualConfigSignal(row: any): boolean {
+  return Boolean(
+    String(row?.recurring_class_weekday ?? "").trim() ||
+      String(row?.recurring_class_weekday_label ?? "").trim() ||
+      String(row?.recurring_class_professor_time ?? "").trim() ||
+      String(row?.recurring_class_lead_time ?? "").trim() ||
+      String(row?.recurring_class_professor_name ?? "").trim() ||
+      String(row?.recurring_class_professor_phone ?? "").trim(),
+  );
+}
+
 function shouldSuppressExperimentalDataForLead(row: any): boolean {
-  const statusRaw = String(row?.status ?? "").trim().toLowerCase();
-  const funnelRaw = String(row?.funnel_stage ?? "").trim().toLowerCase();
   const recurringStatusRaw = String(row?.recurring_class_status ?? "").trim().toLowerCase();
   const contractStatusRaw = String(row?.contract_status ?? "").trim().toLowerCase();
   const paymentStatusRaw = String(row?.payment_status ?? "").trim().toLowerCase();
   const paymentConfirmedAtRaw = String(row?.payment_confirmed_at ?? "").trim();
+  const recurringPaymentStatusRaw = String(row?.recurring_payment_status ?? "").trim().toLowerCase();
+  const recurringPaymentConfirmedAtRaw = String(row?.recurring_payment_confirmed_at ?? "").trim();
   const enrollmentNumberRaw = String(row?.enrollment_number ?? "").trim();
   const regStepRaw = Number(row?.recurring_registration_step ?? NaN);
   const regStepOk = Number.isFinite(regStepRaw) && regStepRaw >= 1;
   const hasRecurringPassword =
     Boolean(String(row?.recurring_registration_password ?? "").trim()) ||
     Boolean(String(row?.signup_password_raw_temp ?? "").trim());
+  const recurringGroupAssigned =
+    Boolean(String(row?.recurring_class_group_pair_id ?? "").trim()) &&
+    String(row?.recurring_class_group_status ?? "").trim().toLowerCase() !== "removed";
+  const recurringManualConfigStarted = hasRecurringManualConfigSignal(row);
   const matriculaConcluida =
     paymentStatusRaw === "confirmado" ||
+    paymentStatusRaw === "matriculado" ||
+    paymentStatusRaw === "pago" ||
+    recurringPaymentStatusRaw === "confirmado" ||
+    recurringPaymentStatusRaw === "matriculado" ||
+    recurringPaymentStatusRaw === "pago" ||
     Boolean(paymentConfirmedAtRaw && paymentConfirmedAtRaw !== "null") ||
-    Boolean(enrollmentNumberRaw) ||
-    statusRaw === "matriculado" ||
-    statusRaw === "matricula_confirmada" ||
-    funnelRaw === "matriculado" ||
-    funnelRaw === "matricula_confirmada";
-  const recurringStageStarted =
-    statusRaw === "aluno" ||
-    statusRaw === "matriculado" ||
-    statusRaw === "cadastro_recorrente_pendente_plataforma" ||
-    statusRaw === "contrato_coletando_dados" ||
-    statusRaw === "contrato_aguardando_aceite" ||
-    statusRaw === "contrato_assinado" ||
-    statusRaw === "matricula_confirmada" ||
-    funnelRaw === "aluno" ||
-    funnelRaw === "aluno_recorrente_cadastrado" ||
-    funnelRaw === "cadastro_recorrente_pendente_plataforma" ||
-    funnelRaw === "contrato_coletando_dados" ||
-    funnelRaw === "contrato_aguardando_aceite" ||
-    funnelRaw === "contrato_assinado" ||
-    funnelRaw === "matricula_confirmada" ||
-    funnelRaw === "matriculado" ||
-    recurringStatusRaw === "cadastro_plataforma_pendente" ||
-    recurringStatusRaw === "confirmado" ||
+    Boolean(recurringPaymentConfirmedAtRaw && recurringPaymentConfirmedAtRaw !== "null") ||
+    Boolean(enrollmentNumberRaw);
+  const recurringContractStarted =
     contractStatusRaw === "coletando_dados" ||
     contractStatusRaw === "aguardando_aceite" ||
-    contractStatusRaw === "assinado";
+    contractStatusRaw === "assinado" ||
+    Boolean(String(row?.contract_signed_at ?? "").trim()) ||
+    Boolean(String(row?.contract_pdf_url ?? "").trim());
+  const recurringStageStarted =
+    recurringGroupAssigned ||
+    recurringManualConfigStarted ||
+    recurringStatusRaw === "cadastro_plataforma_pendente" ||
+    recurringStatusRaw === "confirmado" ||
+    recurringContractStarted;
   return regStepOk || hasRecurringPassword || matriculaConcluida || recurringStageStarted;
 }
 
@@ -322,6 +330,10 @@ export async function GET(req: Request) {
   const draftDateByLeadId = new Map<string, { professor_date: string; lead_date: string; label?: string | null; at: string } | null>();
   const draftTimeByLeadId = new Map<string, { professor_date: string; professor_time: string; lead_date: string; lead_time: string; professor_start_at: string; lead_start_at: string; at: string } | null>();
   const enrollmentNumberByHistory = new Map<string, string | null>();
+  const recurringAutoConversionByLeadId = new Map<
+    string,
+    { assignedAt: string | null; autoConverted: boolean; removedAt: string | null; autoReverted: boolean }
+  >();
   const paymentMetaByLeadId = new Map<string, {
     payment_status: "confirmado" | "nao_realizado" | "pendente_confirmacao" | null;
     payment_confirmed_at: string | null;
@@ -363,6 +375,8 @@ export async function GET(req: Request) {
         "recurring_payment_intent_registered",
         "attendant_clicked_payment_sim",
         "attendant_clicked_payment_nao",
+        "recurring_group_class_assigned",
+        "recurring_group_class_member_removed",
         "recurring_class_attendant_start_notification_sent",
         "recurring_class_student_start_notification_sent",
         "recurring_class_registered_attendant_start_notification_sent",
@@ -384,6 +398,35 @@ export async function GET(req: Request) {
       const eventType = String((event as any)?.event_type ?? "").trim().toLowerCase();
       const eca = String((event as any)?.created_at ?? "").trim() || null;
       const details = ((event as any)?.details ?? {}) as Record<string, unknown>;
+      if (
+        eventType === "recurring_group_class_assigned" ||
+        eventType === "recurring_group_class_member_removed"
+      ) {
+        const currentMeta = recurringAutoConversionByLeadId.get(leadId) ?? {
+          assignedAt: null,
+          autoConverted: false,
+          removedAt: null,
+          autoReverted: false,
+        };
+        const currentAssignedMs = Date.parse(String(currentMeta.assignedAt ?? "").trim());
+        const currentRemovedMs = Date.parse(String(currentMeta.removedAt ?? "").trim());
+        const eventMs = Date.parse(String(eca ?? "").trim());
+        if (
+          eventType === "recurring_group_class_assigned" &&
+          (!Number.isFinite(currentAssignedMs) || (Number.isFinite(eventMs) && eventMs >= currentAssignedMs))
+        ) {
+          currentMeta.assignedAt = eca;
+          currentMeta.autoConverted = Boolean(details?.auto_converted_from_experimental);
+        }
+        if (
+          eventType === "recurring_group_class_member_removed" &&
+          (!Number.isFinite(currentRemovedMs) || (Number.isFinite(eventMs) && eventMs >= currentRemovedMs))
+        ) {
+          currentMeta.removedAt = eca;
+          currentMeta.autoReverted = Boolean(details?.auto_reverted_conversion);
+        }
+        recurringAutoConversionByLeadId.set(leadId, currentMeta);
+      }
       if (!enrollmentNumberByHistory.has(leadId)) {
         const fromDetails = typeof details?.enrollment_number === "string" ? String(details.enrollment_number).trim() : "";
         if (fromDetails) {
@@ -895,8 +938,14 @@ function sectionTimestampMs(row: any, sectionName: "interessados" | "alunos" | "
         bookingsByLeadId.get(leadId) ??
         bookingsByLeadIdIncludingCancelled.get(leadId) ??
         null;
-      const isCancelledLead = cancelledLeadBookingIds.has(leadId) || cancelledByHistoryLeadIds.has(leadId);
-      const cancelledAt = cancelledAtByLeadId.get(leadId) ?? null;
+      const existingBookingStatus = String((existingBookingRaw as any)?.status ?? "").trim().toLowerCase();
+      const hasActiveExperimentalBooking = ["scheduled", "booked", "attended", "no_show", "completed"].includes(
+        existingBookingStatus,
+      );
+      const isCancelledLead =
+        !hasActiveExperimentalBooking &&
+        (cancelledLeadBookingIds.has(leadId) || cancelledByHistoryLeadIds.has(leadId));
+      const cancelledAt = isCancelledLead ? cancelledAtByLeadId.get(leadId) ?? null : null;
       const cancelledAction = cancelledActionByLeadId.get(leadId) ?? "";
       const shouldHideCancelledExperimentalSchedule =
         cancelledAction === "group_member_removed" || cancelledAction === "deleted_and_unlinked";
@@ -1214,6 +1263,29 @@ function sectionTimestampMs(row: any, sectionName: "interessados" | "alunos" | "
       const rowConfirmedAt = String((row as any)?.payment_confirmed_at ?? "").trim() || null;
       const rowRejectedAt = String((row as any)?.payment_rejected_at ?? "").trim() || null;
       const histMeta = paymentMetaByLeadId.get(leadId) ?? null;
+      const recurringAutoConversionMeta = recurringAutoConversionByLeadId.get(leadId) ?? null;
+      const recurringGroupPairIdRaw = String((row as any)?.recurring_class_group_pair_id ?? "").trim();
+      const recurringGroupStatusRaw = String((row as any)?.recurring_class_group_status ?? "")
+        .trim()
+        .toLowerCase();
+      const hasActiveRecurringGroupAssignment = Boolean(
+        recurringGroupPairIdRaw &&
+          recurringGroupStatusRaw &&
+          recurringGroupStatusRaw !== "removed",
+      );
+      const assignedAtMs = Date.parse(String(recurringAutoConversionMeta?.assignedAt ?? "").trim());
+      const removedAtMs = Date.parse(String(recurringAutoConversionMeta?.removedAt ?? "").trim());
+      const shouldSuppressRemovedRecurringAutoConversion = Boolean(
+        !hasActiveRecurringGroupAssignment &&
+          recurringAutoConversionMeta &&
+          (
+            recurringAutoConversionMeta.autoReverted ||
+            (recurringAutoConversionMeta.autoConverted &&
+              Number.isFinite(assignedAtMs) &&
+              Number.isFinite(removedAtMs) &&
+              removedAtMs >= assignedAtMs)
+          ),
+      );
       const rowRank =
         (PAYMENT_RANK_META[rowPaymentStatus] ?? 0) +
         (PAYMENT_RANK_META[rowFunnelStage] ?? 0) +
@@ -1227,17 +1299,27 @@ function sectionTimestampMs(row: any, sectionName: "interessados" | "alunos" | "
         histMeta &&
         (rowRank < histRank || (!rowPaymentStatus && histMeta.payment_status))
       );
-      const finalPaymentStatus = useHistoryFallback
+      const finalPaymentStatus = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : useHistoryFallback
         ? histMeta!.payment_status
         : rowPaymentStatus || null;
-      const finalFunnelStage = useHistoryFallback && histMeta!.funnel_stage
+      const finalFunnelStage = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : useHistoryFallback && histMeta!.funnel_stage
         ? histMeta!.funnel_stage
         : rowFunnelStage || null;
-      const finalLeadStatus = useHistoryFallback && histMeta!.status
+      const finalLeadStatus = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : useHistoryFallback && histMeta!.status
         ? histMeta!.status
         : rowLeadStatus || null;
-      const finalConfirmedAt = rowConfirmedAt || (useHistoryFallback ? histMeta!.payment_confirmed_at : null);
-      const finalRejectedAt = rowRejectedAt || (useHistoryFallback ? histMeta!.payment_rejected_at : null);
+      const finalConfirmedAt = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : rowConfirmedAt || (useHistoryFallback ? histMeta!.payment_confirmed_at : null);
+      const finalRejectedAt = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : rowRejectedAt || (useHistoryFallback ? histMeta!.payment_rejected_at : null);
 
       const CONTRACT_RANK_META: Record<string, number> = {
         coletando_dados: 5, aguardando_aceite: 10, assinado: 20,
@@ -1262,19 +1344,25 @@ function sectionTimestampMs(row: any, sectionName: "interessados" | "alunos" | "
         histContract &&
         (rowContractRank < histContractRank || (!rowContractStatus && histContract.contract_status))
       );
-      const finalContractStatus = useContractHistoryFallback
+      const finalContractStatus = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : useContractHistoryFallback
         ? histContract!.contract_status
         : rowContractStatus || null;
-      const finalContractSignedAt =
-        rowContractSignedAt || (useContractHistoryFallback ? histContract!.contract_signed_at : null);
-      const finalContractPdfUrl =
-        rowContractPdf || (useContractHistoryFallback ? histContract!.contract_pdf_url : null);
-      const finalContractFunnel =
-        useContractHistoryFallback && histContract!.funnel_stage
+      const finalContractSignedAt = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : rowContractSignedAt || (useContractHistoryFallback ? histContract!.contract_signed_at : null);
+      const finalContractPdfUrl = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : rowContractPdf || (useContractHistoryFallback ? histContract!.contract_pdf_url : null);
+      const finalContractFunnel = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : useContractHistoryFallback && histContract!.funnel_stage
           ? histContract!.funnel_stage
           : rowFunnelStage || String((row as any)?.funnel_stage ?? "") || null;
-      const finalContractLeadStatus =
-        useContractHistoryFallback && histContract!.status
+      const finalContractLeadStatus = shouldSuppressRemovedRecurringAutoConversion
+        ? null
+        : useContractHistoryFallback && histContract!.status
           ? histContract!.status
           : rowLeadStatus || String((row as any)?.status ?? "") || null;
 
@@ -1285,13 +1373,21 @@ function sectionTimestampMs(row: any, sectionName: "interessados" | "alunos" | "
         ...row,
         payment_status: finalPaymentStatus,
         payment_confirmed_at: finalConfirmedAt,
-        contract_status: finalContractStatus || String((row as any)?.contract_status ?? "") || null,
-        funnel_stage: finalFunnel || String((row as any)?.funnel_stage ?? "") || null,
-        status: finalStatus || String((row as any)?.status ?? "") || null,
+        contract_status: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : finalContractStatus || String((row as any)?.contract_status ?? "") || null,
+        funnel_stage: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : finalFunnel || String((row as any)?.funnel_stage ?? "") || null,
+        status: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : finalStatus || String((row as any)?.status ?? "") || null,
         enrollment_number:
-          String((row as any)?.enrollment_number ?? "").trim() ||
-          enrollmentNumberByHistory.get(leadId) ||
-          null,
+          shouldSuppressRemovedRecurringAutoConversion
+            ? null
+            : String((row as any)?.enrollment_number ?? "").trim() ||
+              enrollmentNumberByHistory.get(leadId) ||
+              null,
       });
 
       return {
@@ -1299,15 +1395,40 @@ function sectionTimestampMs(row: any, sectionName: "interessados" | "alunos" | "
         payment_status: finalPaymentStatus,
         payment_confirmed_at: finalConfirmedAt,
         payment_rejected_at: finalRejectedAt,
-        contract_status: finalContractStatus || String((row as any)?.contract_status ?? "") || null,
+        recurring_payment_status: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : String((row as any)?.recurring_payment_status ?? "").trim() || null,
+        recurring_payment_confirmed_at: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : String((row as any)?.recurring_payment_confirmed_at ?? "").trim() || null,
+        contract_status: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : finalContractStatus || String((row as any)?.contract_status ?? "") || null,
         contract_signed_at: finalContractSignedAt,
-        contract_pdf_url: finalContractPdfUrl || String((row as any)?.contract_pdf_url ?? "") || null,
-        funnel_stage: finalFunnel || String((row as any)?.funnel_stage ?? "") || null,
-        status: finalStatus || String((row as any)?.status ?? "") || null,
+        contract_pdf_url: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : finalContractPdfUrl || String((row as any)?.contract_pdf_url ?? "") || null,
+        funnel_stage: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : finalFunnel || String((row as any)?.funnel_stage ?? "") || null,
+        status: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : finalStatus || String((row as any)?.status ?? "") || null,
+        recurring_registration_step: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : (row as any)?.recurring_registration_step ?? null,
+        recurring_registration_password: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : String((row as any)?.recurring_registration_password ?? "").trim() || null,
+        signup_password_raw_temp: shouldSuppressRemovedRecurringAutoConversion
+          ? null
+          : String((row as any)?.signup_password_raw_temp ?? "").trim() || null,
         enrollment_number:
-          String((row as any)?.enrollment_number ?? "").trim() ||
-          enrollmentNumberByHistory.get(leadId) ||
-          null,
+          shouldSuppressRemovedRecurringAutoConversion
+            ? null
+            : String((row as any)?.enrollment_number ?? "").trim() ||
+              enrollmentNumberByHistory.get(leadId) ||
+              null,
         experimental_class_professor_date: suppressExperimental ? null : mergedProfessorDate || null,
         experimental_class_lead_date: suppressExperimental ? null : mergedLeadDate || null,
         experimental_class_professor_time: suppressExperimental ? null : mergedProfessorTime || null,

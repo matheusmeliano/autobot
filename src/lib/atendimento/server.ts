@@ -4202,6 +4202,13 @@ export function isLeadRecurringRegistrationConcluded(lead: unknown): boolean {
 
 export function hasLeadConfirmedPaymentForRecurringNotifications(lead: unknown): boolean {
   const obj = (lead ?? {}) as Record<string, unknown>;
+  const recurringGroupPairId = String(obj?.recurring_class_group_pair_id ?? "").trim();
+  const recurringGroupStatus = String(obj?.recurring_class_group_status ?? "")
+    .trim()
+    .toLowerCase();
+  if (recurringGroupPairId && recurringGroupStatus !== "removed") {
+    return true;
+  }
   const payStatusRaw = String(
     obj?.recurring_payment_status ?? obj?.payment_status ?? "",
   ).trim().toLowerCase();

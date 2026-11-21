@@ -144,24 +144,68 @@ export async function POST(req: Request) {
       !shouldForceExperimentalRemoval &&
       (parsed.data.slot_type === "recorrente" || (!requestedGroupClassId && requestedPairId))
     ) {
+      let shouldRevertAutoConvertedLead = false;
+      try {
+        const { data: latestRecurringAssignment } = await admin
+          .from("atendimento_history_events")
+          .select("created_at, details")
+          .eq("lead_id", parsed.data.lead_id)
+          .eq("event_type", "recurring_group_class_assigned")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const assignmentDetails = ((latestRecurringAssignment as any)?.details ?? {}) as Record<string, unknown>;
+        shouldRevertAutoConvertedLead = Boolean(assignmentDetails?.auto_converted_from_experimental);
+      } catch (_) {
+        shouldRevertAutoConvertedLead = false;
+      }
+
+      const recurringLeadClearPayload: Record<string, unknown> = {
+        recurring_class_group_pair_id: null,
+        recurring_class_group_status: null,
+        recurring_class_status: null,
+        recurring_class_weekday: null,
+        recurring_class_weekday_label: null,
+        recurring_class_professor_name: null,
+        recurring_class_professor_phone: null,
+        recurring_class_professor_time: null,
+        recurring_class_lead_time: null,
+        recurring_class_professor_timezone: null,
+        recurring_class_lead_timezone: null,
+        recurring_class_first_class_at: null,
+        recurring_class_last_notified_occurrence_start_at: null,
+        recurring_class_next_professor_date: null,
+        recurring_class_next_professor_time: null,
+        recurring_class_next_professor_start_at: null,
+        recurring_class_next_lead_date: null,
+        recurring_class_next_lead_time: null,
+        recurring_class_next_lead_start_at: null,
+        recurring_class_next_weekday_label: null,
+        recurring_class_next_date: null,
+        recurring_class_student_start_notification_sent_at: null,
+        recurring_class_attendant_start_notification_sent_at: null,
+        updated_at: nowIso,
+      };
+      if (shouldRevertAutoConvertedLead) {
+        recurringLeadClearPayload.status = null;
+        recurringLeadClearPayload.funnel_stage = null;
+        recurringLeadClearPayload.recurring_registration_step = null;
+        recurringLeadClearPayload.recurring_registration_password = null;
+        recurringLeadClearPayload.signup_password_raw_temp = null;
+        recurringLeadClearPayload.payment_status = null;
+        recurringLeadClearPayload.payment_confirmed_at = null;
+        recurringLeadClearPayload.payment_rejected_at = null;
+        recurringLeadClearPayload.recurring_payment_status = null;
+        recurringLeadClearPayload.recurring_payment_confirmed_at = null;
+        recurringLeadClearPayload.contract_status = null;
+        recurringLeadClearPayload.contract_signed_at = null;
+        recurringLeadClearPayload.contract_pdf_url = null;
+        recurringLeadClearPayload.enrollment_number = null;
+      }
+
       const { data: clearedRecurringLead, error: clearRecurringGroupError } = await admin
         .from("atendimento_leads")
-        .update({
-          recurring_class_group_pair_id: null,
-          recurring_class_group_status: null,
-          recurring_class_weekday: null,
-          recurring_class_weekday_label: null,
-          recurring_class_professor_name: null,
-          recurring_class_professor_phone: null,
-          recurring_class_professor_time: null,
-          recurring_class_lead_time: null,
-          recurring_class_professor_timezone: null,
-          recurring_class_lead_timezone: null,
-          recurring_class_first_class_at: null,
-          recurring_class_student_start_notification_sent_at: null,
-          recurring_class_attendant_start_notification_sent_at: null,
-          updated_at: nowIso,
-        })
+        .update(recurringLeadClearPayload)
         .eq("id", parsed.data.lead_id)
         .select("id, recurring_class_group_pair_id, recurring_class_group_status")
         .maybeSingle();
@@ -189,12 +233,13 @@ export async function POST(req: Request) {
         title: "Aluno removido de uma turma recorrente em grupo",
         details: {
           pair_id: requestedPairId,
+          auto_reverted_conversion: shouldRevertAutoConvertedLead,
         },
         actorType: "attendant",
         actorEmail: auth.user.email,
       });
 
-      return Response.json({ ok: true });
+      return Response.json({ ok: true, reverted_auto_conversion: shouldRevertAutoConvertedLead });
     }
 
     if (!requestedGroupClassId && !leadExperimentalGroupClassId && !hasActiveExperimentalMember) {

@@ -370,6 +370,7 @@ function resolveExperimentalGroupSelectedDateIdForPair(params: {
   slot: ExperimentalGroupFormSlot;
   hasExperimentalMembers: boolean;
   assignedProfessorDate: string | null | undefined;
+  preferAssignedProfessorDate?: boolean;
 }): string {
   const availabilityDates = Array.isArray(params.availability?.dates) ? params.availability!.dates : [];
   const availableDateIds = new Set(
@@ -379,7 +380,12 @@ function resolveExperimentalGroupSelectedDateIdForPair(params: {
     params.availability,
     params.assignedProfessorDate,
   );
-  if (params.hasExperimentalMembers && assignedProfessorDateId && availableDateIds.has(assignedProfessorDateId)) {
+  if (
+    params.preferAssignedProfessorDate !== false &&
+    params.hasExperimentalMembers &&
+    assignedProfessorDateId &&
+    availableDateIds.has(assignedProfessorDateId)
+  ) {
     return assignedProfessorDateId;
   }
   const savedProfessorDateId = resolveExperimentalAvailabilityDateIdByProfessorDate(
@@ -392,7 +398,7 @@ function resolveExperimentalGroupSelectedDateIdForPair(params: {
   const storedDateId = String(params.storedDateIdsByPairId[params.pairId] ?? "").trim();
   if (storedDateId && availableDateIds.has(storedDateId)) return storedDateId;
   const assignedProfessorDate = String(params.assignedProfessorDate ?? "").trim();
-  if (params.hasExperimentalMembers && assignedProfessorDate) {
+  if (params.preferAssignedProfessorDate !== false && params.hasExperimentalMembers && assignedProfessorDate) {
     return assignedProfessorDate;
   }
   return resolveExperimentalAvailabilityDateIdForGroupSlot(params.availability, params.slot);
@@ -658,6 +664,44 @@ function isLeadAssignedToRecurringGroup(lead: AtendimentoLeadListItem | null | u
   return Boolean(assignedPairId && assignedStatus !== "removed");
 }
 
+function hasLeadRecurringManualConfigSignal(lead: AtendimentoLeadListItem | null | undefined): boolean {
+  if (!lead) return false;
+  const weekdayRaw = String((lead as any)?.recurring_class_weekday ?? "").trim();
+  const weekdayLabelRaw = String((lead as any)?.recurring_class_weekday_label ?? "").trim();
+  const professorTimeRaw = String((lead as any)?.recurring_class_professor_time ?? "").trim();
+  const leadTimeRaw = String((lead as any)?.recurring_class_lead_time ?? "").trim();
+  const professorNameRaw = String((lead as any)?.recurring_class_professor_name ?? "").trim();
+  const professorPhoneRaw = String((lead as any)?.recurring_class_professor_phone ?? "").trim();
+  return Boolean(
+    weekdayRaw ||
+      weekdayLabelRaw ||
+      professorTimeRaw ||
+      leadTimeRaw ||
+      professorNameRaw ||
+      professorPhoneRaw,
+  );
+}
+
+function hasLeadRecurringFlowActive(lead: AtendimentoLeadListItem | null | undefined): boolean {
+  if (!lead) return false;
+  if (isLeadAssignedToRecurringGroup(lead)) return true;
+  const recurringRegistrationStep = Number((lead as any)?.recurring_registration_step ?? NaN);
+  const hasStep = Number.isFinite(recurringRegistrationStep) && recurringRegistrationStep > 0;
+  const hasRecurringPass =
+    typeof (lead as any)?.recurring_registration_password === "string" &&
+    String((lead as any)?.recurring_registration_password ?? "").trim().length >= 4;
+  const hasLegacyTempPass =
+    typeof (lead as any)?.signup_password_raw_temp === "string" &&
+    String((lead as any)?.signup_password_raw_temp ?? "").trim().length >= 4;
+  return (
+    hasStep ||
+    hasRecurringPass ||
+    hasLegacyTempPass ||
+    hasLeadRecurringManualConfigSignal(lead) ||
+    isLeadMatriculaConcluida(lead)
+  );
+}
+
 function isLeadAssignedToAnyGroup(lead: AtendimentoLeadListItem | null | undefined): boolean {
   return isLeadAssignedToExperimentalGroup(lead) || isLeadAssignedToRecurringGroup(lead);
 }
@@ -788,6 +832,13 @@ function hasLeadConfirmedPaymentForRecurringNotificationsClient(
   lead: AtendimentoLeadListItem | null | undefined,
 ): boolean {
   if (!lead) return false;
+  const recurringGroupPairId = String((lead as any)?.recurring_class_group_pair_id ?? "").trim();
+  const recurringGroupStatus = String((lead as any)?.recurring_class_group_status ?? "")
+    .trim()
+    .toLowerCase();
+  if (recurringGroupPairId && recurringGroupStatus !== "removed") {
+    return true;
+  }
   const payStatusRaw = String(
     (lead as any)?.recurring_payment_status ?? (lead as any)?.payment_status ?? "",
   ).trim().toLowerCase();
@@ -1400,11 +1451,16 @@ function buildExperimentalMetaForList(lead: AtendimentoLeadListItem): { label: s
   const gPs = String((lead as any)?.payment_status ?? "").trim().toLowerCase();
   const gPayConfirmedAtRaw = String((lead as any)?.payment_confirmed_at ?? "").trim();
   const gSt = String(lead.status ?? "").trim().toLowerCase();
+  const gRecurringGroupPairId = String((lead as any)?.recurring_class_group_pair_id ?? "").trim();
+  const gRecurringGroupStatus = String((lead as any)?.recurring_class_group_status ?? "").trim().toLowerCase();
+  const gRecurringGroupAssigned = Boolean(gRecurringGroupPairId && gRecurringGroupStatus !== "removed");
+  const gRecurringManualConfigStarted = hasLeadRecurringManualConfigSignal(lead);
   const gPayConfirmedGlobal =
     gPs === "confirmado" || gPs === "matriculado" || gPs === "pago" ||
     gSt === "matriculado" || gSt === "matricula_confirmada" ||
     Boolean(gPayConfirmedAtRaw && gPayConfirmedAtRaw !== "null");
-  const gRecurringTrulyStarted = gHasStep || gHasPass || gPayConfirmedGlobal;
+  const gRecurringTrulyStarted =
+    gHasStep || gHasPass || gPayConfirmedGlobal || gRecurringGroupAssigned || gRecurringManualConfigStarted;
   const gRecurringWeekdayRaw = String((lead as any)?.recurring_class_weekday ?? (lead as any)?.recurring_class_weekday_label ?? "").trim();
   const gRecurringWeekdayOk = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].includes(String(gRecurringWeekdayRaw.toLowerCase().slice(0, 3)) === "seg" ? "mon"
     : String(gRecurringWeekdayRaw.toLowerCase().slice(0, 3)) === "ter" ? "tue"
@@ -1736,6 +1792,8 @@ function buildRecurringMetaForVisaoGeral(lead: AtendimentoLeadListItem): { title
     st === "matriculado" ||
     st === "matricula_confirmada" ||
     Boolean(payConfirmedAtRaw && payConfirmedAtRaw !== "null");
+  const recurringGroupAssigned = Boolean(recurringGroupPairId && recurringGroupStatus !== "removed");
+  const recurringManualConfigStarted = hasLeadRecurringManualConfigSignal(lead);
 
   // GATE ESTRITO. Só entra na view nova de recorrente se:
   //   (a) usuario realmente passou pelo registro inicial do link
@@ -1744,7 +1802,8 @@ function buildRecurringMetaForVisaoGeral(lead: AtendimentoLeadListItem): { title
   //   (b) pagamento/matricula ja foi confirmada de qualquer forma
   //       (neste caso, independente de step/senha, devemos mostrar
   //       pelo menos 'Matricula concluída' na view nova).
-  const recurringTrulyStarted = hasStep || hasPass || payConfirmedGlobal;
+  const recurringTrulyStarted =
+    hasStep || hasPass || payConfirmedGlobal || recurringGroupAssigned || recurringManualConfigStarted;
 
   if (!recurringTrulyStarted) {
     // =============================
@@ -1768,8 +1827,10 @@ function buildRecurringMetaForVisaoGeral(lead: AtendimentoLeadListItem): { title
     const recurringTimeOkOld = Boolean(String((lead as any)?.recurring_class_professor_time ?? "").trim()) || Boolean(String((lead as any)?.recurring_class_lead_time ?? "").trim());
     const regStepOld = stepRaw;
     const regStepOkOld = Number.isFinite(regStepOld) && regStepOld >= 1 && regStepOld <= 12;
-    const rcsRawOld = String((lead as any)?.recurring_class_status ?? "").trim().toLowerCase();
-    const recOld = recurringWeekdayOkOld || recurringTimeOkOld || regStepOkOld || Boolean(rcsRawOld);
+    const recurringProfessorOkOld =
+      Boolean(String((lead as any)?.recurring_class_professor_name ?? "").trim()) ||
+      Boolean(String((lead as any)?.recurring_class_professor_phone ?? "").trim());
+    const recOld = recurringWeekdayOkOld || recurringTimeOkOld || regStepOkOld || recurringProfessorOkOld;
     if (recOld && !recurringWeekdayOkOld && !recurringTimeOkOld) {
       return { title: "Falta dia e horário recorrentes", body: "Defina dia e horário para continuar.", tone: "warning" };
     }
@@ -2852,6 +2913,7 @@ export function AtendimentoClient() {
   const showRecurringCard = useMemo<boolean>(() => {
     const lead = selectedLead as any;
     if (!lead) return false;
+    if (!hasLeadRecurringFlowActive(selectedLead)) return false;
     const st = String(lead.status ?? "").trim().toLowerCase();
     const fs = String(lead?.funnel_stage ?? "").trim().toLowerCase();
     const rcs = String(lead?.recurring_class_status ?? "").trim().toLowerCase();
@@ -2973,6 +3035,102 @@ export function AtendimentoClient() {
       }
     } finally {
       setRecSendingNotification(false);
+    }
+  }
+
+  async function handleSendRecurringGroupNotificationPair(pairId: string) {
+    if (experimentalGroupSendingNotificationPairId || experimentalGroupConfirmingPairId) return;
+    const normalizedPairId = String(pairId ?? "").trim();
+    if (!normalizedPairId) return;
+
+    const pair = experimentalGroupFormPairs.find((item) => item.pairId === normalizedPairId) ?? null;
+    if (!pair || pair.members.length === 0) {
+      modalToast.warning("A turma precisa ter pelo menos um registro atribuído.");
+      return;
+    }
+
+    const recurringSlot = pair.recurringSlot;
+    const recurringProfessorConfigured =
+      Boolean(String(recurringSlot?.professorName ?? "").trim()) ||
+      Boolean(String(recurringSlot?.professorPhone ?? "").trim());
+    const recurringScheduleConfigured =
+      Boolean(String(recurringSlot?.weekday ?? "").trim()) &&
+      Boolean(String(recurringSlot?.professor_time ?? "").trim());
+
+    if (!recurringProfessorConfigured || !recurringScheduleConfigured) {
+      modalToast.warning(
+        "Selecione o professor e configure o dia e horário da turma recorrente antes de disparar agora.",
+      );
+      return;
+    }
+
+    setExperimentalGroupActionMenuPairId("");
+    setExperimentalGroupSendingNotificationPairId(normalizedPairId);
+    try {
+      let successCount = 0;
+      let failedCount = 0;
+      let firstFailureMessage = "";
+
+      for (const member of pair.members) {
+        const lead = await loadLeadForExperimentalGroupAction(member.lead_id, { forceRefresh: true });
+        if (!lead) {
+          failedCount += 1;
+          if (!firstFailureMessage) {
+            firstFailureMessage = "Nao foi possível carregar um dos registros da turma.";
+          }
+          continue;
+        }
+
+        const response = await fetch(
+          `/api/atendimento/leads/${encodeURIComponent(member.lead_id)}/send-recurring-notification`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+        const payload = (await response.json().catch(() => null)) as
+          | { ok?: boolean; error?: string | null }
+          | null;
+
+        if (response.ok && payload?.ok) {
+          successCount += 1;
+          continue;
+        }
+
+        failedCount += 1;
+        if (!firstFailureMessage) {
+          firstFailureMessage = String(payload?.error ?? "").trim() || "Falha ao disparar a notificacao.";
+        }
+      }
+
+      await Promise.all([
+        loadExperimentalGroupSettings(true),
+        loadPanelLeads(),
+        loadSummary({ silent: true }),
+      ]);
+
+      if (successCount > 0 && failedCount === 0) {
+        modalToast.success(
+          `Disparo recorrente realizado para ${successCount} registro(s) da turma.`,
+        );
+        return;
+      }
+
+      if (successCount > 0) {
+        modalToast.warning(
+          [
+            `Envio parcial: ${successCount} disparo(s) realizado(s) e ${failedCount} falha(s).`,
+            firstFailureMessage ? `Motivo principal: ${firstFailureMessage}` : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        );
+        return;
+      }
+
+      modalToast.error(firstFailureMessage || "Falha ao disparar as notificações da turma recorrente.");
+    } finally {
+      setExperimentalGroupSendingNotificationPairId("");
     }
   }
 
@@ -5727,10 +5885,11 @@ export function AtendimentoClient() {
         current.map((item) => {
           if (item.id !== leadId) return item;
           if (resolvedSlot.slot_type === "recorrente") {
-            return {
+            const nextItem = {
               ...item,
               recurring_class_group_pair_id: null,
               recurring_class_group_status: null,
+              recurring_class_status: null,
               recurring_class_weekday: null,
               recurring_class_weekday_label: null,
               recurring_class_professor_name: null,
@@ -5740,12 +5899,43 @@ export function AtendimentoClient() {
               recurring_class_professor_timezone: null,
               recurring_class_lead_timezone: null,
               recurring_class_first_class_at: null,
+              recurring_class_last_notified_occurrence_start_at: null,
+              recurring_class_next_professor_date: null,
+              recurring_class_next_professor_time: null,
+              recurring_class_next_professor_start_at: null,
+              recurring_class_next_lead_date: null,
+              recurring_class_next_lead_time: null,
+              recurring_class_next_lead_start_at: null,
+              recurring_class_next_weekday_label: null,
+              recurring_class_next_date: null,
               recurring_class_student_start_notification_sent_at: null,
               recurring_class_attendant_start_notification_sent_at: null,
             } as AtendimentoLeadListItem;
+            if (json?.reverted_auto_conversion) {
+              return {
+                ...nextItem,
+                status: null,
+                funnel_stage: null,
+                recurring_registration_step: null,
+                recurring_registration_password: null,
+                signup_password_raw_temp: null,
+                payment_status: null,
+                payment_confirmed_at: null,
+                payment_rejected_at: null,
+                recurring_payment_status: null,
+                recurring_payment_confirmed_at: null,
+                contract_status: null,
+                contract_signed_at: null,
+                contract_pdf_url: null,
+                enrollment_number: null,
+              } as unknown as AtendimentoLeadListItem;
+            }
+            return nextItem;
           }
           return {
             ...item,
+            status: "aguardando_aula_experimental",
+            funnel_stage: "aula_experimental_antecipada",
             experimental_class_mode_preference: null,
             experimental_class_group_interest: false,
             experimental_class_group_interest_at: null,
@@ -5774,7 +5964,7 @@ export function AtendimentoClient() {
             latest_experimental_class_booking: null,
             latest_experimental_class_cancelled_at: new Date().toISOString(),
             latest_experimental_class_event: "experimental_class_cancelled",
-          } as AtendimentoLeadListItem;
+          } as unknown as AtendimentoLeadListItem;
         }),
       );
       if (resolvedSlot.slot_type === "experimental") {
@@ -9055,6 +9245,7 @@ export function AtendimentoClient() {
                       {(() => {
                         if (showRecurringCard) {
                           const recAssigned = recurringAssignedProfessorForLead(sl);
+                          const recIsGroupAssigned = isLeadAssignedToRecurringGroup(sl);
                           const recHasPhone = Boolean(String(sl?.phone ?? "").trim());
                           const recWdRaw = String((sl as any).recurring_class_weekday ?? (sl as any).recurring_class_weekday_label ?? "").trim().toLowerCase();
                           const recWdOk = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].includes(
@@ -9080,84 +9271,39 @@ export function AtendimentoClient() {
                                 <div className="flex items-center gap-2 shrink-0 min-w-[190px] max-w-full min-[1201px]:self-center">
                                   <RefreshCw className="h-5 w-5 shrink-0 text-[var(--app-text-70)]" />
                                   <div className="text-[15px] font-bold text-[var(--app-text-85)] truncate">
-                                    Aulas recorrentes
+                                    {recIsGroupAssigned ? "Aula recorrente em grupo" : "Aulas recorrentes"}
                                   </div>
                                 </div>
                                 <div className="flex flex-wrap items-stretch justify-start sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto min-w-0 sm:mt-0 mt-6">
-                                  <div className="flex w-full sm:w-auto shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleSendRecurringDisparo(sl)}
-                                      disabled={!recCanSendDisparo}
-                                      title={(() => {
-                                        if (!recPaymentConfirmed) return "Confirme o pagamento pelo painel antes de disparar.";
-                                        if (!recAssigned) return "Selecione o professor das aulas recorrentes antes de disparar.";
-                                        if (!recHasPhone) return "Registro não possui telefone cadastrado para receber a notificação.";
-                                        return "Disparar lembretes recorrentes agora.";
-                                      })()}
-                                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl transition-all bg-[#2563eb] px-5 text-[13px] font-semibold !text-white shadow-none disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
-                                    >
-                                      <Zap className="h-4 w-4 shrink-0" />
-                                      {recSendingNotification ? "Disparando..." : "Disparar"}
-                                    </button>
-                                  </div>
+                                  {!recIsGroupAssigned ? (
+                                    <div className="flex w-full sm:w-auto shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleSendRecurringDisparo(sl)}
+                                        disabled={!recCanSendDisparo}
+                                        title={(() => {
+                                          if (!recPaymentConfirmed) return "Confirme o pagamento pelo painel antes de disparar.";
+                                          if (!recAssigned) return "Selecione o professor das aulas recorrentes antes de disparar.";
+                                          if (!recHasPhone) return "Registro não possui telefone cadastrado para receber a notificação.";
+                                          return "Disparar lembretes recorrentes agora.";
+                                        })()}
+                                        className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl transition-all bg-[#2563eb] px-5 text-[13px] font-semibold !text-white shadow-none disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
+                                      >
+                                        <Zap className="h-4 w-4 shrink-0" />
+                                        {recSendingNotification ? "Disparando..." : "Disparar"}
+                                      </button>
+                                    </div>
+                                  ) : null}
                                   <div className="relative w-full sm:w-auto shrink-0 min-w-0 sm:max-w-[320px]">
                                     <button
                                       type="button"
-                                      onClick={() => setRecAssignProfDropdownOpen((v) => !v)}
-                                      onBlur={() => { setTimeout(() => setRecAssignProfDropdownOpen(false), 180); }}
-                                      disabled={recAssigningProfessor}
-                                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] px-4 text-[13px] font-semibold text-[var(--app-text-85)] transition hover:bg-[var(--app-hover)] disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
-                                      title={recAssigned ? `Professor vinculado: ${recAssigned.name}` : "Selecionar professor para as aulas recorrentes."}
+                                      onClick={() => void handleOpenExperimentalGroupModal(sl)}
+                                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] px-4 text-[13px] font-semibold text-[var(--app-text-85)] transition hover:bg-[var(--app-hover)] sm:w-auto"
+                                      title="Gerenciar turma deste registro."
                                     >
-                                      {recAssigningProfessor ? (
-                                        <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                                      ) : (
-                                        <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--app-text-65)]" />
-                                      )}
-                                      <span className="truncate">
-                                        {recAssigned ? `${recAssigned.name}` : "Selecionar professor"}
-                                      </span>
-                                      <ChevronDown className="h-4 w-4 shrink-0 text-[var(--app-text-65)]" />
+                                      <Users className="h-4 w-4 shrink-0 text-[var(--app-text-65)]" />
+                                      <span className="truncate">Gerenciar turma</span>
                                     </button>
-                                    {recAssignProfDropdownOpen ? (
-                                      <div className="absolute right-0 top-full z-[380] mt-2 flex w-[300px] flex-col gap-1 overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-solid-surface)] p-1.5 shadow-lg">
-                                        {EXPERIMENTAL_PROFESSOR_OPTIONS_CLIENT.map((opt) => {
-                                          const isActive = recAssigned?.phone === opt.phone && recAssigned?.name === opt.name;
-                                          const optionDisabled = recAssigningProfessor;
-                                          return (
-                                            <button
-                                              key={opt.phone}
-                                              type="button"
-                                              disabled={optionDisabled}
-                                              onClick={() => {
-                                                setRecAssignProfDropdownOpen(false);
-                                                void handleAssignProfessorRecurring(sl, { name: opt.name, phone: opt.phone });
-                                              }}
-                                              className={[
-                                                "flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition",
-                                                isActive
-                                                  ? "border border-emerald-500/30 bg-emerald-500/10"
-                                                  : "border border-transparent hover:bg-[var(--app-hover)]",
-                                                "disabled:cursor-not-allowed disabled:opacity-55",
-                                              ].join(" ")}
-                                            >
-                                              <div className="min-w-0 flex-1">
-                                                <div className="truncate text-[13px] font-semibold text-[var(--app-text-85)]">
-                                                  {opt.name}
-                                                </div>
-                                              </div>
-                                              {isActive ? (
-                                                <div className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-700">
-                                                  <Check className="h-3 w-3 shrink-0" />
-                                                  Atual
-                                                </div>
-                                              ) : null}
-                                            </button>
-                                          );
-                                        })}
-                                      </div>
-                                    ) : null}
                                   </div>
                                 </div>
                               </div>
@@ -10630,6 +10776,7 @@ export function AtendimentoClient() {
                     {(() => {
                       if (showRecurringCard) {
                         const recAssigned = recurringAssignedProfessorForLead(sl);
+                        const recIsGroupAssigned = isLeadAssignedToRecurringGroup(sl);
                         const recHasPhone = Boolean(String(sl?.phone ?? "").trim());
                         const recWdRaw = String((sl as any).recurring_class_weekday ?? (sl as any).recurring_class_weekday_label ?? "").trim().toLowerCase();
                         const recWdOk = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].includes(
@@ -10655,84 +10802,39 @@ export function AtendimentoClient() {
                               <div className="flex items-center gap-2 shrink-0 min-w-[190px] max-w-full min-[1201px]:self-center">
                                 <RefreshCw className="h-5 w-5 shrink-0 text-[var(--app-text-70)]" />
                                 <div className="text-[15px] font-bold text-[var(--app-text-85)] truncate">
-                                  Aulas recorrentes
+                                  {recIsGroupAssigned ? "Aula recorrente em grupo" : "Aulas recorrentes"}
                                 </div>
                               </div>
                               <div className="flex flex-wrap items-stretch justify-start sm:justify-end gap-2 sm:gap-3 w-full sm:w-auto min-w-0 sm:mt-0 mt-6">
-                                <div className="flex w-full sm:w-auto shrink-0">
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleSendRecurringDisparo(sl)}
-                                    disabled={!recCanSendDisparo}
-                                    title={(() => {
-                                      if (!recPaymentConfirmed) return "Confirme o pagamento pelo painel antes de disparar.";
-                                      if (!recAssigned) return "Selecione o professor das aulas recorrentes antes de disparar.";
-                                      if (!recHasPhone) return "Registro não possui telefone cadastrado para receber a notificação.";
-                                      return "Disparar lembretes recorrentes agora.";
-                                    })()}
-                                    className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl transition-all bg-[#2563eb] px-5 text-[13px] font-semibold !text-white shadow-none disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
-                                  >
-                                    <Zap className="h-4 w-4 shrink-0" />
-                                    {recSendingNotification ? "Disparando..." : "Disparar"}
-                                  </button>
-                                </div>
+                                {!recIsGroupAssigned ? (
+                                  <div className="flex w-full sm:w-auto shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleSendRecurringDisparo(sl)}
+                                      disabled={!recCanSendDisparo}
+                                      title={(() => {
+                                        if (!recPaymentConfirmed) return "Confirme o pagamento pelo painel antes de disparar.";
+                                        if (!recAssigned) return "Selecione o professor das aulas recorrentes antes de disparar.";
+                                        if (!recHasPhone) return "Registro não possui telefone cadastrado para receber a notificação.";
+                                        return "Disparar lembretes recorrentes agora.";
+                                      })()}
+                                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl transition-all bg-[#2563eb] px-5 text-[13px] font-semibold !text-white shadow-none disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
+                                    >
+                                      <Zap className="h-4 w-4 shrink-0" />
+                                      {recSendingNotification ? "Disparando..." : "Disparar"}
+                                    </button>
+                                  </div>
+                                ) : null}
                                 <div className="relative w-full sm:w-auto shrink-0 min-w-0 sm:max-w-[320px]">
                                   <button
                                     type="button"
-                                    onClick={() => setRecAssignProfDropdownOpen((v) => !v)}
-                                    onBlur={() => { setTimeout(() => setRecAssignProfDropdownOpen(false), 180); }}
-                                    disabled={recAssigningProfessor}
-                                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] px-4 text-[13px] font-semibold text-[var(--app-text-85)] transition hover:bg-[var(--app-hover)] disabled:cursor-not-allowed disabled:opacity-55 sm:w-auto"
-                                    title={recAssigned ? `Professor vinculado: ${recAssigned.name}` : "Selecionar professor para as aulas recorrentes."}
+                                    onClick={() => void handleOpenExperimentalGroupModal(sl)}
+                                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] px-4 text-[13px] font-semibold text-[var(--app-text-85)] transition hover:bg-[var(--app-hover)] sm:w-auto"
+                                    title="Gerenciar turma deste registro."
                                   >
-                                    {recAssigningProfessor ? (
-                                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                                    ) : (
-                                      <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--app-text-65)]" />
-                                    )}
-                                    <span className="truncate">
-                                      {recAssigned ? `${recAssigned.name}` : "Selecionar professor"}
-                                    </span>
-                                    <ChevronDown className="h-4 w-4 shrink-0 text-[var(--app-text-65)]" />
+                                    <Users className="h-4 w-4 shrink-0 text-[var(--app-text-65)]" />
+                                    <span className="truncate">Gerenciar turma</span>
                                   </button>
-                                  {recAssignProfDropdownOpen ? (
-                                    <div className="absolute right-0 top-full z-[380] mt-2 flex w-[300px] flex-col gap-1 overflow-hidden rounded-2xl border border-[var(--app-border)] bg-[var(--app-solid-surface)] p-1.5 shadow-lg">
-                                      {EXPERIMENTAL_PROFESSOR_OPTIONS_CLIENT.map((opt) => {
-                                        const isActive = recAssigned?.phone === opt.phone && recAssigned?.name === opt.name;
-                                        const optionDisabled = recAssigningProfessor;
-                                        return (
-                                          <button
-                                            key={opt.phone}
-                                            type="button"
-                                            disabled={optionDisabled}
-                                            onClick={() => {
-                                              setRecAssignProfDropdownOpen(false);
-                                              void handleAssignProfessorRecurring(sl, { name: opt.name, phone: opt.phone });
-                                            }}
-                                            className={[
-                                              "flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-left transition",
-                                              isActive
-                                                ? "border border-emerald-500/30 bg-emerald-500/10"
-                                                : "border border-transparent hover:bg-[var(--app-hover)]",
-                                              "disabled:cursor-not-allowed disabled:opacity-55",
-                                            ].join(" ")}
-                                          >
-                                            <div className="min-w-0 flex-1">
-                                              <div className="truncate text-[13px] font-semibold text-[var(--app-text-85)]">
-                                                {opt.name}
-                                              </div>
-                                            </div>
-                                            {isActive ? (
-                                              <div className="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-700">
-                                                <Check className="h-3 w-3 shrink-0" />
-                                                Atual
-                                              </div>
-                                            ) : null}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  ) : null}
                                 </div>
                               </div>
                             </div>
@@ -11555,8 +11657,23 @@ export function AtendimentoClient() {
             ) : null}
             {experimentalGroupFormPairs.map((pair) => (
               (() => {
-                const card = pair.experimentalSlot;
-                const index = pair.experimentalIndex;
+                const recurringPairCategory =
+                  String(pair.recurringSlot?.pairCategory ?? "").trim().toLowerCase() === "recorrente";
+                const experimentalPairCategory =
+                  String(pair.experimentalSlot?.pairCategory ?? "").trim().toLowerCase() === "recorrente";
+                const isRecurringPair = recurringPairCategory || experimentalPairCategory;
+                const recurringSlotConfigured = Boolean(
+                  String(pair.recurringSlot?.professorName ?? "").trim() ||
+                  String(pair.recurringSlot?.professorPhone ?? "").trim() ||
+                  String(pair.recurringSlot?.weekday ?? "").trim() ||
+                  String(pair.recurringSlot?.professor_time ?? "").trim() ||
+                  String(pair.recurringSlot?.professorDate ?? "").trim(),
+                );
+                const card = isRecurringPair
+                  ? (recurringSlotConfigured ? pair.recurringSlot : pair.experimentalSlot)
+                  : pair.experimentalSlot;
+                const index =
+                  card.slotType === "recorrente" ? pair.recurringIndex : pair.experimentalIndex;
                 const pairAvailability =
                   experimentalGroupAvailabilityByProfessor[String(card.professorPhone ?? "").trim()] ??
                   experimentalGroupAvailability;
@@ -11569,6 +11686,7 @@ export function AtendimentoClient() {
                   slot: card,
                   hasExperimentalMembers: pair.hasExperimentalMembers,
                   assignedProfessorDate: latestExperimentalClass?.professor_date ?? "",
+                  preferAssignedProfessorDate: !isRecurringPair,
                 });
                 const selectedDateSlotsBase = getExperimentalAvailabilitySlotsForDate(
                   pairAvailability,
@@ -11585,6 +11703,7 @@ export function AtendimentoClient() {
                     latestExperimentalClass?.professor_start_at ?? "",
                   ).trim();
                   if (
+                    isRecurringPair ||
                     !pair.hasExperimentalMembers ||
                     !assignedProfessorDate ||
                     !assignedProfessorTime ||
@@ -11628,12 +11747,15 @@ export function AtendimentoClient() {
                 );
                 const displayPairName =
                   String(card.pairName ?? "").trim() || `Turma ${pair.pairNumber}`;
-                const pairCategoryLabel =
-                  card.pairCategory === "recorrente"
-                    ? "Turma Recorrente"
-                    : "Turma Experimental";
+                const pairCategoryLabel = isRecurringPair ? "Turma Recorrente" : "Turma Experimental";
+                const recurringProfessorConfigured =
+                  Boolean(String(card.professorName ?? "").trim()) ||
+                  Boolean(String(card.professorPhone ?? "").trim());
+                const recurringScheduleConfigured =
+                  Boolean(String(card.weekday ?? "").trim()) &&
+                  Boolean(String(card.professor_time ?? "").trim());
                 const canSendExperimentalGroupMatricula =
-                  card.slotType === "experimental" &&
+                  !isRecurringPair &&
                   pair.members.length > 0 &&
                   Boolean(latestExperimentalClass?.group_class_id) &&
                   Boolean(experimentalGroupNotificationSentAt);
@@ -11641,10 +11763,15 @@ export function AtendimentoClient() {
                   latestExperimentalClass?.lesson_link ?? "",
                 ).trim();
                 const canSendExperimentalGroupNotification =
-                  card.slotType === "experimental" &&
+                  !isRecurringPair &&
                   pair.members.length > 0 &&
                   Boolean(latestExperimentalClass?.group_class_id) &&
                   Boolean(savedExperimentalGroupLessonLink);
+                const canSendRecurringGroupNotification =
+                  isRecurringPair &&
+                  pair.members.length > 0 &&
+                  recurringProfessorConfigured &&
+                  recurringScheduleConfigured;
                 const inactiveCardContentClass = card.enabled ? "" : "opacity-60";
                 return (
                   <div
@@ -11727,18 +11854,30 @@ export function AtendimentoClient() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  latestExperimentalClass?.group_class_id
-                                    ? void handleSendStudentNotificationExperimentalGroup(
-                                        pair.pairId,
-                                        latestExperimentalClass.group_class_id,
-                                      )
-                                    : undefined
+                                  isRecurringPair
+                                    ? void handleSendRecurringGroupNotificationPair(pair.pairId)
+                                    : latestExperimentalClass?.group_class_id
+                                      ? void handleSendStudentNotificationExperimentalGroup(
+                                          pair.pairId,
+                                          latestExperimentalClass.group_class_id,
+                                        )
+                                      : undefined
                                 }
-                                disabled={!canSendExperimentalGroupNotification || sendingNotificationThisPair}
+                                disabled={
+                                  !(
+                                    isRecurringPair
+                                      ? canSendRecurringGroupNotification
+                                      : canSendExperimentalGroupNotification
+                                  ) || sendingNotificationThisPair
+                                }
                                 title={
-                                  canSendExperimentalGroupNotification
-                                    ? "Enviar agora a notificação da aula experimental em grupo"
-                                    : "Disponível somente após salvar o link da aula na turma"
+                                  isRecurringPair
+                                    ? canSendRecurringGroupNotification
+                                      ? "Enviar agora as notificações da turma recorrente"
+                                      : "Disponível assim que professor, dia e horário da turma recorrente estiverem configurados"
+                                    : canSendExperimentalGroupNotification
+                                      ? "Enviar agora a notificação da aula experimental em grupo"
+                                      : "Disponível somente após salvar o link da aula na turma"
                                 }
                                 className="inline-flex min-h-[38px] items-center justify-between gap-3 rounded-xl px-3 text-left text-[13px] font-semibold text-[var(--app-text-80)] transition hover:bg-[var(--app-hover)] disabled:cursor-not-allowed disabled:opacity-55"
                               >

@@ -964,6 +964,159 @@ export async function POST(req: Request, { params }: { params: Promise<{ leadId:
       }
     }
 
+    const confirmLeadSelect = [
+      "id",
+      "updated_at",
+      "funnel_stage",
+      "experimental_class_status",
+      "experimental_class_booking_id",
+      "experimental_class_link",
+      "experimental_class_professor_name",
+      "experimental_class_professor_phone",
+      "experimental_class_lead_date",
+      "experimental_class_lead_time",
+      "experimental_class_professor_date",
+      "experimental_class_professor_time",
+      "experimental_class_lead_start_at",
+      "experimental_class_professor_start_at",
+    ].join(", ");
+    const { data: confirmedLeadRow, error: confirmedLeadErr } = await admin
+      .from("atendimento_leads")
+      .select(confirmLeadSelect)
+      .eq("id", leadId)
+      .maybeSingle();
+    if (confirmedLeadErr) {
+      return Response.json(
+        { ok: false, error: confirmedLeadErr.message || "Falha ao confirmar agendamento experimental." },
+        { status: 500 },
+      );
+    }
+
+    let confirmedBookingRow: Record<string, unknown> | null = null;
+    try {
+      const { data, error } = await admin
+        .from("atendimento_experimental_class_bookings")
+        .select("*")
+        .eq("lead_id", leadId)
+        .in("status", ["scheduled", "booked", "attended", "no_show", "completed"])
+        .order("updated_at", { ascending: false })
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) {
+        if (!isUndefinedRelationError(error) && !isUndefinedColumnError(error)) {
+          return Response.json(
+            { ok: false, error: error.message || "Falha ao confirmar booking experimental." },
+            { status: 500 },
+          );
+        }
+      } else if (data) {
+        confirmedBookingRow = data as Record<string, unknown>;
+      }
+    } catch (err) {
+      if (!isUndefinedRelationError(err) && !isUndefinedColumnError(err)) {
+        return Response.json(
+          { ok: false, error: err instanceof Error ? err.message : "Falha ao confirmar booking experimental." },
+          { status: 500 },
+        );
+      }
+    }
+
+    const confirmedLeadStatus = String((confirmedLeadRow as any)?.experimental_class_status ?? "").trim().toLowerCase();
+    const confirmedLeadProfessorDate = String((confirmedLeadRow as any)?.experimental_class_professor_date ?? "").trim();
+    const confirmedLeadProfessorTime = String((confirmedLeadRow as any)?.experimental_class_professor_time ?? "").trim();
+    const confirmedLeadLeadDate = String((confirmedLeadRow as any)?.experimental_class_lead_date ?? "").trim();
+    const confirmedLeadLeadTime = String((confirmedLeadRow as any)?.experimental_class_lead_time ?? "").trim();
+    const leadMatchesRequestedSchedule =
+      confirmedLeadStatus === safeStatus &&
+      confirmedLeadProfessorDate === String(safeProfessorDate ?? "").trim() &&
+      confirmedLeadProfessorTime === String(safeProfessorTime ?? "").trim() &&
+      confirmedLeadLeadDate === String((safeLeadDate ?? safeProfessorDate) ?? "").trim() &&
+      confirmedLeadLeadTime === String((safeLeadTime ?? safeProfessorTime) ?? "").trim();
+    const confirmedBookingStatus = String((confirmedBookingRow as any)?.status ?? "").trim().toLowerCase();
+    const bookingMatchesRequestedSchedule =
+      ["scheduled", "booked", "attended", "no_show", "completed"].includes(confirmedBookingStatus) &&
+      String((confirmedBookingRow as any)?.professor_date ?? "").trim() === String(safeProfessorDate ?? "").trim() &&
+      String((confirmedBookingRow as any)?.professor_time ?? "").trim() === String(safeProfessorTime ?? "").trim();
+    if (!leadMatchesRequestedSchedule && !bookingMatchesRequestedSchedule) {
+      return Response.json(
+        {
+          ok: false,
+          error: "experimental_booking_not_persisted",
+          details: {
+            requested: {
+              status: safeStatus,
+              professor_date: safeProfessorDate,
+              professor_time: safeProfessorTime,
+              lead_date: safeLeadDate ?? safeProfessorDate,
+              lead_time: safeLeadTime ?? safeProfessorTime,
+            },
+            confirmed_lead: confirmedLeadRow,
+            confirmed_booking: confirmedBookingRow,
+          },
+        },
+        { status: 500 },
+      );
+    }
+
+    if (confirmedLeadRow) {
+      leadUpdate = {
+        funnel_stage: String((confirmedLeadRow as any)?.funnel_stage ?? "aula_experimental_agendada").trim() || null,
+        experimental_class_status: confirmedLeadStatus || safeStatus,
+        experimental_class_booking_id:
+          String((confirmedLeadRow as any)?.experimental_class_booking_id ?? "").trim() ||
+          String((confirmedBookingRow as any)?.id ?? "").trim() ||
+          null,
+        experimental_class_link:
+          String((confirmedLeadRow as any)?.experimental_class_link ?? "").trim() || safeLessonLink || null,
+        experimental_class_professor_name:
+          String((confirmedLeadRow as any)?.experimental_class_professor_name ?? "").trim() || null,
+        experimental_class_professor_phone:
+          String((confirmedLeadRow as any)?.experimental_class_professor_phone ?? "").trim() || null,
+        updated_at: String((confirmedLeadRow as any)?.updated_at ?? new Date().toISOString()),
+        experimental_class_lead_date: confirmedLeadLeadDate || null,
+        experimental_class_lead_time: confirmedLeadLeadTime || null,
+        experimental_class_professor_date: confirmedLeadProfessorDate || null,
+        experimental_class_professor_time: confirmedLeadProfessorTime || null,
+        experimental_class_lead_start_at:
+          String((confirmedLeadRow as any)?.experimental_class_lead_start_at ?? "").trim() || leadStartAt,
+        experimental_class_professor_start_at:
+          String((confirmedLeadRow as any)?.experimental_class_professor_start_at ?? "").trim() || professorStartAt,
+        ...(bookingHadAnyNotification
+          ? {
+              experimental_class_student_notification_sent_at: null,
+              experimental_class_attendant_notification_sent_at: null,
+              experimental_class_registered_attendant_notification_sent_at: null,
+            }
+          : {}),
+      };
+    }
+
+    if (confirmedBookingRow) {
+      bookingOut = confirmedBookingRow;
+    } else if (!bookingOut) {
+      bookingOut = {
+        id:
+          String((confirmedLeadRow as any)?.experimental_class_booking_id ?? "").trim() ||
+          "lead-flat-confirmed",
+        status: confirmedLeadStatus || safeStatus,
+        professor_date: confirmedLeadProfessorDate || safeProfessorDate,
+        professor_time: confirmedLeadProfessorTime || safeProfessorTime,
+        lead_date: confirmedLeadLeadDate || safeLeadDate || safeProfessorDate,
+        lead_time: confirmedLeadLeadTime || safeLeadTime || safeProfessorTime,
+        professor_start_at:
+          String((confirmedLeadRow as any)?.experimental_class_professor_start_at ?? "").trim() || professorStartAt,
+        lead_start_at:
+          String((confirmedLeadRow as any)?.experimental_class_lead_start_at ?? "").trim() || leadStartAt,
+        assigned_professor_name:
+          String((confirmedLeadRow as any)?.experimental_class_professor_name ?? "").trim() || null,
+        assigned_professor_phone:
+          String((confirmedLeadRow as any)?.experimental_class_professor_phone ?? "").trim() || null,
+        lesson_link: String((confirmedLeadRow as any)?.experimental_class_link ?? "").trim() || safeLessonLink || null,
+        source: "lead_flat_confirmed",
+      };
+    }
+
     try {
       await admin.from("atendimento_history_events").insert({
         lead_id: leadId,

@@ -27,6 +27,13 @@ function isLeadRecurringRegistrationConcludedClient(lead: unknown): boolean {
 
 function hasLeadConfirmedPaymentForRecurringNotificationsClient(lead: unknown): boolean {
   const obj = (lead ?? {}) as Record<string, unknown>;
+  const recurringGroupPairId = String(obj?.recurring_class_group_pair_id ?? "").trim();
+  const recurringGroupStatus = String(obj?.recurring_class_group_status ?? "")
+    .trim()
+    .toLowerCase();
+  if (recurringGroupPairId && recurringGroupStatus !== "removed") {
+    return true;
+  }
   const payStatusRaw = String(
     obj?.recurring_payment_status ?? obj?.payment_status ?? "",
   ).trim().toLowerCase();
@@ -34,6 +41,15 @@ function hasLeadConfirmedPaymentForRecurringNotificationsClient(lead: unknown): 
     obj?.recurring_payment_confirmed_at ?? obj?.payment_confirmed_at ?? "",
   ).trim();
   return payStatusRaw === "confirmado" || Boolean(payConfirmedAtRaw && payConfirmedAtRaw !== "null");
+}
+
+function isLeadAssignedToRecurringGroupClient(lead: unknown): boolean {
+  const obj = (lead ?? {}) as Record<string, unknown>;
+  const recurringGroupPairId = String(obj?.recurring_class_group_pair_id ?? "").trim();
+  const recurringGroupStatus = String(obj?.recurring_class_group_status ?? "")
+    .trim()
+    .toLowerCase();
+  return Boolean(recurringGroupPairId && recurringGroupStatus !== "removed");
 }
 import {
   deriveExperimentalClassBookingDisplayStatus,
@@ -224,7 +240,12 @@ function leadHasAnyRecurringProgressSignal(lead: AtendimentoLeadListItem): boole
   const recTimeOk =
     Boolean(String(lead.recurring_class_professor_time ?? "").trim()) ||
     Boolean(String(lead.recurring_class_lead_time ?? "").trim());
-  const rcsOk = Boolean(String((lead as any)?.recurring_class_status ?? "").trim());
+  const recurringGroupAssigned =
+    Boolean(String((lead as any)?.recurring_class_group_pair_id ?? "").trim()) &&
+    String((lead as any)?.recurring_class_group_status ?? "").trim().toLowerCase() !== "removed";
+  const recurringProfessorOk =
+    Boolean(String((lead as any)?.recurring_class_professor_name ?? "").trim()) ||
+    Boolean(String((lead as any)?.recurring_class_professor_phone ?? "").trim());
   const regStepRaw = Number((lead as any)?.recurring_registration_step ?? NaN);
   const regStepOk = Number.isFinite(regStepRaw) && regStepRaw >= 1 && regStepRaw <= 12;
   const st = String(lead.status ?? "").trim().toLowerCase();
@@ -243,9 +264,8 @@ function leadHasAnyRecurringProgressSignal(lead: AtendimentoLeadListItem): boole
     fs === "contrato_aguardando_aceite" ||
     fs === "contrato_assinado" ||
     fs === "matricula_confirmada" ||
-    fs === "matriculado" ||
-    rcsOk;
-  return recWeekdayOk || weekdayLabelOk || recTimeOk || rcsOk || regStepOk || stOrFsOk;
+    fs === "matriculado";
+  return recWeekdayOk || weekdayLabelOk || recTimeOk || recurringGroupAssigned || recurringProfessorOk || regStepOk || stOrFsOk;
 }
 
 function shouldHideExperimentalInfoCompletely(
@@ -266,10 +286,20 @@ function leadHasMatriculaOrRecurringStageInitiated(lead: AtendimentoLeadListItem
   const hasRecurringPassword =
     Boolean(String((lead as any)?.recurring_registration_password ?? "").trim()) ||
     Boolean(String((lead as any)?.signup_password_raw_temp ?? "").trim());
+  const recurringGroupAssigned =
+    Boolean(String((lead as any)?.recurring_class_group_pair_id ?? "").trim()) &&
+    String((lead as any)?.recurring_class_group_status ?? "").trim().toLowerCase() !== "removed";
+  const recurringProfessorOk =
+    Boolean(String((lead as any)?.recurring_class_professor_name ?? "").trim()) ||
+    Boolean(String((lead as any)?.recurring_class_professor_phone ?? "").trim());
+  const recurringScheduleOk =
+    Boolean(String((lead as any)?.recurring_class_weekday ?? "").trim()) ||
+    Boolean(String((lead as any)?.recurring_class_weekday_label ?? "").trim()) ||
+    Boolean(String((lead as any)?.recurring_class_professor_time ?? "").trim()) ||
+    Boolean(String((lead as any)?.recurring_class_lead_time ?? "").trim());
   const st = String(lead.status ?? "").trim().toLowerCase();
   const fs = String((lead as any)?.funnel_stage ?? "").trim().toLowerCase();
-  const rcs = String((lead as any)?.recurring_class_status ?? "").trim().toLowerCase();
-  const stOrFsOrRcsOk =
+  const stOrFsOk =
     st === "aluno" ||
     st === "matriculado" ||
     st === "cadastro_recorrente_pendente_plataforma" ||
@@ -283,10 +313,8 @@ function leadHasMatriculaOrRecurringStageInitiated(lead: AtendimentoLeadListItem
     fs === "contrato_aguardando_aceite" ||
     fs === "contrato_assinado" ||
     fs === "matricula_confirmada" ||
-    fs === "matriculado" ||
-    rcs === "cadastro_plataforma_pendente" ||
-    rcs === "confirmado";
-  return regStepOk || hasRecurringPassword || stOrFsOrRcsOk;
+    fs === "matriculado";
+  return regStepOk || hasRecurringPassword || recurringGroupAssigned || recurringProfessorOk || recurringScheduleOk || stOrFsOk;
 }
 
 function buildRecurringMetaForSection(lead: AtendimentoLeadListItem): string {
@@ -323,8 +351,12 @@ function buildRecurringMetaForSection(lead: AtendimentoLeadListItem): string {
   const locationOk = Boolean(stateRaw) && Boolean(cityRaw);
   const locationStepReached = regStepValid && regStepRaw >= 1;
 
-  const rcsRaw = String((lead as any)?.recurring_class_status ?? "").trim().toLowerCase();
-  const rcsCadastroPendente = rcsRaw === "cadastro_plataforma_pendente" || rcsRaw === "confirmado";
+  const recurringGroupAssigned =
+    Boolean(String((lead as any)?.recurring_class_group_pair_id ?? "").trim()) &&
+    String((lead as any)?.recurring_class_group_status ?? "").trim().toLowerCase() !== "removed";
+  const recurringProfessorOk =
+    Boolean(String((lead as any)?.recurring_class_professor_name ?? "").trim()) ||
+    Boolean(String((lead as any)?.recurring_class_professor_phone ?? "").trim());
   const paymentStatusRaw = String((lead as any)?.payment_status ?? "").trim().toLowerCase();
   const paymentConfirmedAtRaw = String((lead as any)?.payment_confirmed_at ?? "").trim();
   const paymentRejectedAtRaw = String((lead as any)?.payment_rejected_at ?? "").trim();
@@ -368,7 +400,10 @@ function buildRecurringMetaForSection(lead: AtendimentoLeadListItem): string {
 
   const hasRegistrationBasicData =
     registrationStarted ||
-    rcsCadastroPendente ||
+    recurringGroupAssigned ||
+    recurringProfessorOk ||
+    recWeekdayOk ||
+    recTimeOk ||
     Boolean(String((lead as any)?.recurring_registration_password ?? "").trim()) ||
     Boolean(String((lead as any)?.student_cpf ?? "").trim()) ||
     Boolean(String((lead as any)?.legal_responsible_cpf ?? "").trim()) ||
@@ -1956,11 +1991,18 @@ function BookingDetails({
             leadHasMatriculaOrRecurringStageInitiated(lead) &&
             (hasRecurringClass || Boolean(savedRecurringLink));
           if (!canShow) return null;
+          const recurringGroupAssigned = isLeadAssignedToRecurringGroupClient(lead);
           const hasLinkOk = Boolean(savedRecurringLink);
           const assignedOk = recurringClassAssignedProfessor(lead);
           const hasPhoneOk = Boolean(String(lead?.phone ?? "").trim());
           const paymentConfirmed = hasLeadConfirmedPaymentForRecurringNotificationsClient(lead);
-          const canSend = isMatriculaConcluida && paymentConfirmed && hasLinkOk && assignedOk && hasPhoneOk;
+          const requiresRecurringLink = !recurringGroupAssigned;
+          const canSend =
+            isMatriculaConcluida &&
+            paymentConfirmed &&
+            (!requiresRecurringLink || hasLinkOk) &&
+            assignedOk &&
+            hasPhoneOk;
           return (
             <button
               type="button"
@@ -1970,10 +2012,10 @@ function BookingDetails({
                 if (!paymentConfirmed) {
                   return "Confirme o pagamento pelo painel antes de disparar.";
                 }
-                if (!hasLinkOk && !assignedOk) {
+                if (requiresRecurringLink && !hasLinkOk && !assignedOk) {
                   return "Adicione o link da aula recorrente e selecione o professor antes de disparar.";
                 }
-                if (!hasLinkOk) {
+                if (requiresRecurringLink && !hasLinkOk) {
                   return "Adicione o link fixo da aula recorrente antes de disparar.";
                 }
                 if (!assignedOk) {
@@ -4516,13 +4558,14 @@ function isRecurringContractFormalized(lead: AtendimentoLeadListItem): boolean {
       modalToast.error("Confirme o pagamento pelo painel antes de disparar as notificações da aula recorrente.");
       return;
     }
+    const recurringGroupAssigned = isLeadAssignedToRecurringGroupClient(lead);
     const linkOk = Boolean(String((lead as any)?.recurring_class_link ?? "").trim());
     const assignedOk = recurringClassAssignedProfessor(lead);
-    if (!linkOk && !assignedOk) {
+    if (!recurringGroupAssigned && !linkOk && !assignedOk) {
       modalToast.error("Adicione o link da aula recorrente e selecione o professor antes de disparar.");
       return;
     }
-    if (!linkOk) {
+    if (!recurringGroupAssigned && !linkOk) {
       modalToast.error("Adicione o link fixo da aula recorrente antes de disparar a notificação.");
       return;
     }
@@ -5197,6 +5240,7 @@ function isRecurringContractFormalized(lead: AtendimentoLeadListItem): boolean {
                     const hasRecurringPassword = Boolean(String((lead as any).recurring_registration_password ?? "").trim());
                     const classifiedAsAluno = isLeadInAlunosSection(lead);
                     if (!(hasRecurringPassword || classifiedAsAluno)) return false;
+                    if (isLeadAssignedToRecurringGroupClient(lead)) return false;
                     const assignedRecurringProfessor = recurringClassAssignedProfessor(lead);
                     if (assignedRecurringProfessor) return false;
                     const booking = lead.experimental_class_booking ?? null;
@@ -5352,6 +5396,7 @@ function isRecurringContractFormalized(lead: AtendimentoLeadListItem): boolean {
                         const showRecLink =
                           recorrenteRealmenteIniciado &&
                           !showExpLink &&
+                          !isLeadAssignedToRecurringGroupClient(lead) &&
                           !String((lead as any).recurring_class_link ?? "").trim();
 
                         const recLinkSections = ["alunos", "agendamentos", "contratos"];
