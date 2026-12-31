@@ -14,7 +14,6 @@ import {
   CreditCard,
   FileText,
   MessageCircle,
-  PanelsTopLeft,
   Radar,
   ShieldCheck,
   Sparkles,
@@ -268,16 +267,14 @@ export function PublicLanding() {
 
         <section id="fluxo" className="pt-20 sm:pt-28">
           <Container>
-            <div className="grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
-              <Card className="p-6 sm:p-8">
-                <Badge>Fluxo operacional</Badge>
-                <h2 className="mt-4 text-3xl font-semibold tracking-tight text-[var(--app-text-85)] sm:text-4xl">
-                  Visualize a jornada antes que ela vire problema.
-                </h2>
-                <p className="mt-4 text-sm leading-6 text-[var(--app-text-60)]">
-                  O painel foi desenhado para mostrar o que chegou, o que precisa de ação e o que já está automatizado.
-                </p>
-                <div className="mt-6 grid gap-3">
+            <SectionHeader
+              eyebrow="Fluxo operacional"
+              title="Visualize a jornada antes que ela vire problema."
+              description="O painel foi desenhado para mostrar o que chegou, o que precisa de ação e o que já está automatizado."
+            />
+            <div className="mt-10 grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
+              <Card className="flex flex-col p-6 sm:p-8">
+                <div className="grid flex-1 content-between gap-3">
                   {[
                     { icon: Radar, label: "Captação e triagem" },
                     { icon: Clock3, label: "Prazos e horários" },
@@ -294,15 +291,8 @@ export function PublicLanding() {
                 </div>
               </Card>
 
-              <Card className="flex flex-col overflow-hidden p-6 sm:p-8">
-                <div className="flex flex-col items-start gap-2">
-                  <span className="inline-flex items-center gap-2 rounded-full border border-[var(--app-border)] bg-[var(--app-solid-surface)] px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--app-accent-text)]">
-                    <PanelsTopLeft className="h-3.5 w-3.5" />
-                    Jornada do contato
-                  </span>
-                  <p className="text-xs text-[var(--app-text-55)]">Da entrada à conclusão, tudo em sequência.</p>
-                </div>
-                <div className="mt-6 flex flex-1 flex-col justify-between gap-3">
+              <Card className="flex flex-col p-6 sm:p-8">
+                <div className="flex flex-1 flex-col justify-between gap-3">
                   {flow.map((item, index) => (
                     <div
                       key={item}
