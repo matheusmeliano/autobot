@@ -295,14 +295,14 @@ export function PublicLanding() {
               </Card>
 
               <Card className="flex flex-col overflow-hidden p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2 text-sm font-bold text-[var(--app-text-85)]">
-                    <PanelsTopLeft className="h-4 w-4 text-[var(--app-text-50)]" />
-                    Esteira AutoBot
-                  </div>
-                  <span className="rounded-full bg-[rgba(22,163,74,0.12)] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#166534]">
-                    online
+                <div className="flex items-center gap-2.5">
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] text-[var(--app-text-70)]">
+                    <PanelsTopLeft className="h-4 w-4" />
                   </span>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-[var(--app-text-85)]">Jornada do contato</div>
+                    <div className="text-xs text-[var(--app-text-55)]">Da entrada à conclusão, tudo em sequência.</div>
+                  </div>
                 </div>
                 <div className="mt-6 flex flex-1 flex-col justify-between gap-3">
                   {flow.map((item, index) => (
