@@ -269,8 +269,8 @@ export function PublicLanding() {
           <Container>
             <SectionHeader
               eyebrow="Fluxo operacional"
-              title="Visualize a jornada antes que ela vire problema."
-              description="O painel foi desenhado para mostrar o que chegou, o que precisa de ação e o que já está automatizado."
+              title="Veja a jornada antes do problema."
+              description="O painel mostra o que chegou, o que precisa de ação e o que já está automatizado."
             />
             <div className="mt-10 grid gap-6 lg:grid-cols-[0.9fr_1.1fr]">
               <Card className="flex flex-col p-6 sm:p-8">
