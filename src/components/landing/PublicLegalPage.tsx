@@ -65,7 +65,7 @@ export function PublicLegalPage({
 
                 <div className="mt-5 flex items-end justify-between gap-4">
                   <div className="flex items-center gap-2 rounded-2xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] px-3 py-2">
-                    <CalendarCheck2 className="h-4 w-4 text-[#16a34a]" />
+                    <CalendarCheck2 className="h-4 w-4 text-[var(--app-text-50)]" />
                     <span className="text-xs font-semibold text-[var(--app-text-65)]">
                       Atualizado em {updatedAt}
                     </span>
@@ -80,7 +80,7 @@ export function PublicLegalPage({
 
               <div className="mt-4 rounded-[28px] border border-[var(--app-border)] bg-[var(--app-solid-surface)] p-5">
                 <div className="flex items-center gap-2 text-sm font-semibold text-[var(--app-text-85)]">
-                  <ShieldCheck className="h-4 w-4 text-[#16a34a]" />
+                  <ShieldCheck className="h-4 w-4 text-[var(--app-text-50)]" />
                   Resumo rápido
                 </div>
                 <div className="mt-4 space-y-3">
