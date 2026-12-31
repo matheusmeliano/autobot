@@ -294,36 +294,32 @@ export function PublicLanding() {
                 </div>
               </Card>
 
-              <Card className="overflow-hidden p-4">
+              <Card className="flex flex-col overflow-hidden p-4">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-sm font-bold text-[var(--app-text-85)]">
-                    <PanelsTopLeft className="h-4 w-4 text-[#ea580c]" />
+                    <PanelsTopLeft className="h-4 w-4 text-[var(--app-text-50)]" />
                     Esteira AutoBot
                   </div>
                   <span className="rounded-full bg-[rgba(22,163,74,0.12)] px-3 py-1 text-[11px] font-bold uppercase tracking-[0.08em] text-[#166534]">
                     online
                   </span>
                 </div>
-                <div className="mt-6 grid gap-3">
+                <div className="mt-6 flex flex-1 flex-col justify-between gap-3">
                   {flow.map((item, index) => (
                     <motion.div
                       key={item}
-                      className="flex items-center gap-3 rounded-2xl border border-[#ea580c] bg-[#ea580c] p-3"
+                      className="flex items-center gap-3 rounded-2xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] p-3"
                       animate={{ x: [0, 5, 0] }}
                       transition={{ duration: 3.5, repeat: Infinity, delay: index * 0.35, ease: "easeInOut" }}
                     >
-                      <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#ea580c] text-sm font-black !text-white">
+                      <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--app-solid-surface)] text-sm font-black text-[var(--app-text-70)] ring-1 ring-black/[0.04]">
                         {index + 1}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-semibold !text-white" style={{ color: "#fff" }}>
-                          {item}
-                        </div>
-                        <div className="mt-0.5 text-xs !text-white/80" style={{ color: "rgba(255,255,255,0.82)" }}>
-                          Etapa sincronizada com o painel
-                        </div>
+                        <div className="truncate text-sm font-semibold text-[var(--app-text-85)]">{item}</div>
+                        <div className="mt-0.5 text-xs text-[var(--app-text-55)]">Etapa sincronizada com o painel</div>
                       </div>
-                      <Check className="h-4 w-4 !text-white" style={{ color: "#fff" }} />
+                      <Check className="h-4 w-4 text-[#16a34a]" />
                     </motion.div>
                   ))}
                 </div>
