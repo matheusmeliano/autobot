@@ -294,7 +294,7 @@ export function PublicLanding() {
                 </div>
               </Card>
 
-              <Card className="flex flex-col overflow-hidden p-4">
+              <Card className="flex flex-col overflow-hidden p-6 sm:p-8">
                 <div className="flex flex-col items-start gap-2">
                   <span className="inline-flex items-center gap-2 rounded-full border border-[var(--app-border)] bg-[var(--app-solid-surface)] px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--app-accent-text)]">
                     <PanelsTopLeft className="h-3.5 w-3.5" />
