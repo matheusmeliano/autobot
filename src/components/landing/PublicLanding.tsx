@@ -295,22 +295,18 @@ export function PublicLanding() {
               </Card>
 
               <Card className="flex flex-col overflow-hidden p-4">
-                <div className="flex items-center gap-2.5">
-                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] text-[var(--app-text-70)]">
-                    <PanelsTopLeft className="h-4 w-4" />
+                <div className="flex flex-col items-start gap-2">
+                  <span className="inline-flex items-center gap-2 rounded-full border border-[var(--app-border)] bg-[var(--app-solid-surface)] px-3 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--app-accent-text)]">
+                    <PanelsTopLeft className="h-3.5 w-3.5" />
+                    Jornada do contato
                   </span>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-[var(--app-text-85)]">Jornada do contato</div>
-                    <div className="text-xs text-[var(--app-text-55)]">Da entrada à conclusão, tudo em sequência.</div>
-                  </div>
+                  <p className="text-xs text-[var(--app-text-55)]">Da entrada à conclusão, tudo em sequência.</p>
                 </div>
                 <div className="mt-6 flex flex-1 flex-col justify-between gap-3">
                   {flow.map((item, index) => (
-                    <motion.div
+                    <div
                       key={item}
                       className="flex items-center gap-3 rounded-2xl border border-[var(--app-border)] bg-[var(--app-solid-surface-2)] p-3"
-                      animate={{ x: [0, 5, 0] }}
-                      transition={{ duration: 3.5, repeat: Infinity, delay: index * 0.35, ease: "easeInOut" }}
                     >
                       <div className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--app-solid-surface)] text-sm font-black text-[var(--app-text-70)] ring-1 ring-black/[0.04]">
                         {index + 1}
@@ -320,7 +316,7 @@ export function PublicLanding() {
                         <div className="mt-0.5 text-xs text-[var(--app-text-55)]">Etapa sincronizada com o painel</div>
                       </div>
                       <Check className="h-4 w-4 text-[#16a34a]" />
-                    </motion.div>
+                    </div>
                   ))}
                 </div>
               </Card>
